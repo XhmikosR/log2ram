@@ -39,27 +39,78 @@ journald_logrotate() {
     fi
 }
 
+## @fn copy_tree()
+## @brief Copy a directory tree with rsync or cp, the output also goes to the log file
+## @param param1 source directory
+## @param param2 destination directory
+## @param ... extra rsync options
+## @return 0 on success, 23 if rsync could not copy some files or attributes, otherwise the copy failed
+copy_tree() {
+    local src="$1" dst="$2" status errors start
+    shift 2
+
+    if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
+        rsync -aAXv --sparse --inplace --no-whole-file --delete-after "$@" "${src}"/ "${dst}"/ 2>&1 | tee -a "${LOG2RAM_LOG}"
+        status="${PIPESTATUS[0]}"
+        # Files that vanish while they are copied are normal for live logs
+        [[ "${status}" -eq 24 ]] && status=0
+    else
+        start=$(date +%s)
+        # LC_ALL=C: the messages are how vanished sources are told from real failures
+        errors=$(LC_ALL=C cp -Rfup --sparse=always "${src}"/ -T "${dst}"/ 2>&1)
+        status=$?
+        [[ -z "${errors}" ]] || echo "${errors}" | tee -a "${LOG2RAM_LOG}"
+        # Like rsync's 24: sources that vanish while cp runs are normal for live logs
+        if [[ "${status}" -ne 0 && -n "${errors}" ]] &&
+            ! grep -qvE ': No such file or directory$' <<<"${errors}" &&
+            ! grep -qE '^cp: cannot create ' <<<"${errors}"; then
+            status=0
+        fi
+        if [[ "${status}" -ne 0 ]]; then
+            # A file cp could not finish looks newer than its source, the next cp -u would skip it
+            find "${dst}"/ -type f -newermt "@$((start - 1))" -exec touch -h -d @0 {} +
+        fi
+    fi
+    return "${status}"
+}
+
 ## @fn sync_to_disk()
 ## @brief Sync memory back to hard disk
+## @return 1 if the logs didn't make it to the disk
 sync_to_disk() {
-    local optional_params=()
+    local optional_params=() status
 
     if journald_logrotate; then
         optional_params+=("--include=journal/*/*@*.journal")
         optional_params+=("--exclude=journal/*/*")
     fi
 
-    if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
-        rsync -aAXv --sparse --inplace --no-whole-file --delete-after "${optional_params[@]}" "${RAM_LOG}"/ "${HDD_LOG}"/ 2>&1 |
-            tee -a "${LOG2RAM_LOG}"
-    else
-        cp -Rfup --sparse=always "${RAM_LOG}"/ -T "${HDD_LOG}"/ 2>&1 | tee -a "${LOG2RAM_LOG}"
+    copy_tree "${RAM_LOG}" "${HDD_LOG}" "${optional_params[@]}"
+    status=$?
+    if [[ "${status}" -eq 23 ]]; then
+        echo "WARNING: Some files or attributes of \"${RAM_LOG}/\" could not be copied to the disk."
+    elif [[ "${status}" -ne 0 ]]; then
+        echo "ERROR: Syncing \"${RAM_LOG}/\" to the disk failed."
+        notify "LOG2RAM: Syncing \"${RAM_LOG}/\" to the disk failed"
+        return 1
     fi
+}
+
+## @fn ram_log_is_full()
+## @brief Check if the RAM disk ran out of space or inodes
+ram_log_is_full() {
+    local avail itotal iavail
+    read -r avail itotal iavail < <(df --output=avail,itotal,iavail "${RAM_LOG}" | tail -n 1)
+    # No answer from df counts as full
+    [[ "${avail}" =~ ^[0-9]+$ ]] || return 0
+    [[ "${avail}" == 0 ]] || [[ "${itotal}" != 0 && "${iavail}" == 0 ]]
 }
 
 ## @fn sync_from_disk()
 ## @brief Sync hard disk to memory
+## @return 1 if the RAM disk doesn't hold a complete copy, NOTICE is then the message to send
 sync_from_disk() {
+    local status
     local TP_SIZE="${SIZE}"
     if [[ "${ZL2R}" == true ]]; then
         TP_SIZE="${LOG_DISK_SIZE}"
@@ -72,10 +123,16 @@ sync_from_disk() {
         return 1
     fi
 
-    if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
-        rsync -aAXv --sparse --inplace --no-whole-file --delete-after "${HDD_LOG}"/ "${RAM_LOG}"/ 2>&1 | tee -a "${LOG2RAM_LOG}"
-    else
-        cp -Rfup --sparse=always "${HDD_LOG}"/ -T "${RAM_LOG}"/ 2>&1 | tee -a "${LOG2RAM_LOG}"
+    copy_tree "${HDD_LOG}" "${RAM_LOG}"
+    status=$?
+    # 23 is fine for attributes the RAM disk can't store, not when it ran out of space
+    if [[ "${status}" -eq 23 ]] && ! ram_log_is_full; then
+        echo "WARNING: Some files or attributes of \"${HDD_LOG}/\" could not be copied to RAM."
+    elif [[ "${status}" -ne 0 ]]; then
+        # What is missing in RAM would be deleted from the disk by the next sync
+        echo "ERROR: Copying \"${HDD_LOG}/\" to RAM failed."
+        NOTICE="LOG2RAM: Copying \"${HDD_LOG}/\" to RAM failed, fallback on the disk"
+        return 1
     fi
 }
 
@@ -221,13 +278,17 @@ stop_path() {
         ;;
     esac
 
-    sync_to_disk
+    if ! sync_to_disk; then
+        echo "ERROR: \"${RAM_LOG}/\" stays in RAM so nothing is lost. Fix the problem and stop log2ram again."
+        return 1
+    fi
     #ZRAM_LOG=$(awk '$2 == "/var/log" {print $1}' /proc/mounts)
     #ZRAM_LOG=$(echo ${ZRAM_LOG} | grep -o -E '[0-9]+')
     umount -l "${RAM_LOG}"/
     umount -l "${HDD_LOG}"/
     # Unsure as even with Root permision denied
     #echo ${ZRAM_LOG} > /sys/class/zram-control/hot_remove
+    return 0
 }
 
 ## @fn write_path()
@@ -251,6 +312,8 @@ write_path() {
 
 case "$1" in
 start)
+    # Outlive a signal that stops the copy, so the failed start still gets undone
+    trap : TERM INT HUP
     NOTICE=''
     for i in "${LOG_PATHS[@]}"; do
         if ! start_path "${i}"; then
@@ -267,17 +330,19 @@ start)
     ;;
 
 stop)
+    status=0
     for i in "${LOG_PATHS[@]}"; do
-        stop_path "${i}"
+        stop_path "${i}" || status=1
     done
-    exit 0
+    exit "${status}"
     ;;
 
 write)
+    status=0
     for i in "${LOG_PATHS[@]}"; do
-        write_path "${i}"
+        write_path "${i}" || status=1
     done
-    exit 0
+    exit "${status}"
     ;;
 
 *)

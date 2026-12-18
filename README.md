@@ -118,7 +118,7 @@ In the file `/etc/log2ram.conf`, there are nine variables:
 
 - `SIZE`: defines the size the log folder will reserve into the RAM (default is `128M`).
 - `USE_RSYNC`: (commented out by default = `true`) use `cp` instead of `rsync` (if set to `false`).
-- `NOTIFICATION`: disables the notification system mail if there is not enough place in RAM (if set to `false`).
+- `NOTIFICATION`: disables the notification system mail if there is not enough place in RAM or a sync fails (if set to `false`).
 - `NOTIFICATION_COMMAND`: Specify the command for sending error notifications (By default, it uses the `mail` command).
 - `PATH_DISK`: activate log2ram for other path than default one. Paths should be separated with a `;`.
 - `JOURNALD_AWARE`: enable log rotation for journald logs before syncing. (default is `true`). Check the comment in the config file or the [Troubleshooting](#troubleshooting) section below for journald `SystemMaxUse` recommendations.
