@@ -41,6 +41,8 @@ NOTIFICATION=${NOTIFICATION,,}
 JOURNALD_AWARE=${JOURNALD_AWARE,,}
 ZL2R=${ZL2R,,}
 NO_RSYNC=${USE_RSYNC#true}
+# cp is the fallback when rsync is not installed
+command -v rsync >/dev/null || NO_RSYNC=missing
 
 ## @fn notify()
 ## @brief Send a message with the notification command
@@ -55,7 +57,7 @@ notify() {
 ## @fn journald_logrotate()
 ## @brief Logrotate the journal if the current RAM_LOG path is part of the journald directory
 journald_logrotate() {
-    if ! [[ -x "$(command -v journalctl)" ]] || ! [[ "${JOURNALD_AWARE}" == true ]]; then
+    if [[ "${JOURNALD_AWARE}" != true ]] || ! command -v journalctl >/dev/null; then
         return 1
     fi
 
@@ -94,7 +96,7 @@ copy_tree() {
     local src="$1" dst="$2" status errors
     shift 2
 
-    if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
+    if [[ -z "${NO_RSYNC}" ]]; then
         rsync -aAXv --sparse --inplace --no-whole-file --delete-after "$@" "${src}"/ "${dst}"/ 2>&1 | tee -a "${LOG2RAM_LOG}"
         status="${PIPESTATUS[0]}"
         # Files that vanish while they are copied are normal for live logs
@@ -168,7 +170,7 @@ sync_from_disk() {
         TP_SIZE="${LOG_DISK_SIZE}"
     fi
 
-    if [[ -n "$(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/ | cut -f1)" ]]; then
+    if [[ -n "$(du -s -t "${TP_SIZE}" "${HDD_LOG}"/)" ]]; then
         echo "ERROR: RAM disk for \"${HDD_LOG}/\" too small. Can't sync."
         echo -e "File(s) causing issues\n: $(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/*)"
         NOTICE="LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk"
