@@ -60,7 +60,7 @@ journald_logrotate() {
     fi
 
     # systemd before 244 writes "File Path"
-    if journalctl --header | grep "File [Pp]ath" | grep "${RAM_LOG}" >/dev/null 2>&1; then
+    if journalctl --header | grep -qF -e "File path: ${RAM_LOG}/" -e "File Path: ${RAM_LOG}/"; then
         journalctl --rotate
         return 0
     else
