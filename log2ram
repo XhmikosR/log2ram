@@ -7,6 +7,8 @@ if [[ -z "${PATH_DISK}" ]]; then
     PATH_DISK='/var/log'
 fi
 
+IFS=';' read -ra LOG_PATHS <<<"${PATH_DISK}"
+
 LOG_NAME='log2ram.log'
 NO_RSYNC=${USE_RSYNC#true}
 NOTIFICATION_COMMAND=${NOTIFICATION_COMMAND:=mail -s "Log2Ram Error on ${HOSTNAME}" root}
@@ -131,23 +133,25 @@ mount_ram_log() {
 
 ## @fn parse_paths()
 ## @brief Extract RAM and HDD paths from a given log path
+## @param param1 absolute path of the log directory
 parse_paths() {
-    local i="$1"
-    PATH_FIRST_PART="${i%/*}"
-    PATH_LAST_PART="${i##/*/}"
-    RAM_LOG="${i}"
-    HDD_LOG="${PATH_FIRST_PART}/hdd.${PATH_LAST_PART}"
+    # Without its trailing slashes
+    RAM_LOG="${1%"${1##*[!/]}"}"
+    if [[ "${RAM_LOG}" != /?* ]]; then
+        [[ -z "$1" ]] || echo "ERROR: \"$1\" is not an absolute path, skipping it."
+        return 1
+    fi
+    HDD_LOG="${RAM_LOG%/*}/hdd.${RAM_LOG##*/}"
     LOG2RAM_LOG="${RAM_LOG}/${LOG_NAME}"
 }
 
 case "$1" in
 start)
-    IFS=';'
-    for i in ${PATH_DISK}; do
-        # Skip the path if the folder doesn't exist
-        [[ ! -d "${i}" ]] && continue
+    for i in "${LOG_PATHS[@]}"; do
+        parse_paths "${i}" || continue
 
-        parse_paths "${i}"
+        # Skip the path if the folder doesn't exist
+        [[ -d "${RAM_LOG}" ]] || continue
 
         [[ -d "${HDD_LOG}" ]] || mkdir "${HDD_LOG}" || exit 1
 
@@ -175,9 +179,8 @@ start)
     ;;
 
 stop)
-    IFS=';'
-    for i in ${PATH_DISK}; do
-        parse_paths "${i}"
+    for i in "${LOG_PATHS[@]}"; do
+        parse_paths "${i}" || continue
         sync_to_disk
         #ZRAM_LOG=$(awk '$2 == "/var/log" {print $1}' /proc/mounts)
         #ZRAM_LOG=$(echo ${ZRAM_LOG} | grep -o -E '[0-9]+')
@@ -190,9 +193,8 @@ stop)
     ;;
 
 write)
-    IFS=';'
-    for i in ${PATH_DISK}; do
-        parse_paths "${i}"
+    for i in "${LOG_PATHS[@]}"; do
+        parse_paths "${i}" || continue
         sync_to_disk
     done
     exit 0
