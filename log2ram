@@ -15,10 +15,16 @@ fi
 IFS=';' read -ra LOG_PATHS <<<"${PATH_DISK}"
 
 LOG_NAME='log2ram.log'
-NO_RSYNC=${USE_RSYNC#true}
 # The hostname is expanded by eval later, inside the quotes
 NOTIFICATION_COMMAND=${NOTIFICATION_COMMAND:-mail -s \"Log2Ram Error on \$HOSTNAME\" root}
 NOTIFICATION=${NOTIFICATION:-true}
+
+# true and false are accepted in any case
+USE_RSYNC=${USE_RSYNC,,}
+NOTIFICATION=${NOTIFICATION,,}
+JOURNALD_AWARE=${JOURNALD_AWARE,,}
+ZL2R=${ZL2R,,}
+NO_RSYNC=${USE_RSYNC#true}
 
 ## @fn notify()
 ## @brief Send a message with the notification command
