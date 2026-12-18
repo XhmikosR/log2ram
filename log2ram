@@ -258,15 +258,17 @@ create_zram_log_drive() {
     echo "${COMP_ALG}" >"/sys/block/zram${RAM_DEV}/comp_algorithm"
     echo "${LOG_DISK_SIZE}" >"/sys/block/zram${RAM_DEV}/disksize"
     echo "${SIZE}" >"/sys/block/zram${RAM_DEV}/mem_limit"
-    mke2fs -t ext4 "/dev/zram${RAM_DEV}"
+    # A journal only costs memory here, the RAM disk doesn't survive a crash anyway
+    mke2fs -t ext4 -O ^has_journal "/dev/zram${RAM_DEV}"
 }
 
 ## @fn mount_ram_log()
 ## @brief Mount the RAM disk (zram or tmpfs) on the log directory
 mount_ram_log() {
     if [[ "${ZL2R}" == true ]]; then
+        # discard: give the memory of deleted and rotated logs back to zram
         create_zram_log_drive &&
-            mount -t ext4 -o nosuid,noexec,noatime,nodev,user=log2ram "/dev/zram${RAM_DEV}" "${RAM_LOG}"/
+            mount -t ext4 -o nosuid,noexec,noatime,nodev,discard,user=log2ram "/dev/zram${RAM_DEV}" "${RAM_LOG}"/
     else
         mount -t tmpfs -o "nosuid,noexec,noatime,nodev,mode=0755,size=${SIZE}" log2ram "${RAM_LOG}"/
     fi
