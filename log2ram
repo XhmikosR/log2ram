@@ -24,15 +24,6 @@ notify() {
     echo "$1" | eval "${NOTIFICATION_COMMAND}"
 }
 
-## @fn is_safe()
-## @brief Check if hdd log exists
-is_safe() {
-    if [[ ! -d "${HDD_LOG}" ]]; then
-        echo "ERROR: ${HDD_LOG}/ doesn't exist! Can't sync."
-        exit 1
-    fi
-}
-
 ## @fn journald_logrotate()
 ## @brief Logrotate the journal if the current RAM_LOG path is part of the journald directory
 journald_logrotate() {
@@ -51,8 +42,6 @@ journald_logrotate() {
 ## @fn sync_to_disk()
 ## @brief Sync memory back to hard disk
 sync_to_disk() {
-    is_safe
-
     local optional_params=()
 
     if journald_logrotate; then
@@ -71,8 +60,6 @@ sync_to_disk() {
 ## @fn sync_from_disk()
 ## @brief Sync hard disk to memory
 sync_from_disk() {
-    is_safe
-
     local TP_SIZE="${SIZE}"
     if [[ "${ZL2R}" == true ]]; then
         TP_SIZE="${LOG_DISK_SIZE}"
@@ -81,10 +68,8 @@ sync_from_disk() {
     if [[ -n "$(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/ | cut -f1)" ]]; then
         echo "ERROR: RAM disk for \"${HDD_LOG}/\" too small. Can't sync."
         echo -e "File(s) causing issues\n: $(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/*)"
-        umount -l "${RAM_LOG}"/
-        umount -l "${HDD_LOG}"/
-        notify "LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk"
-        exit 1
+        NOTICE="LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk"
+        return 1
     fi
 
     if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
@@ -99,6 +84,27 @@ sync_from_disk() {
 ## @param param1 path to the directory
 is_mounted() {
     findmnt --mountpoint "$1" >/dev/null
+}
+
+## @fn ram_disk_state()
+## @brief Look for the log2ram RAM disk among the mounts on the current log directory
+## @return 0 if it is the top mount, 1 if there is none, 2 if another mount covers it
+ram_disk_state() {
+    local sources i
+    mapfile -t sources < <(findmnt -n -o SOURCE --mountpoint "${RAM_LOG}")
+    for ((i = ${#sources[@]} - 1; i >= 0; i--)); do
+        if [[ "${sources[i]}" == log2ram || "${sources[i]}" == /dev/zram* ]]; then
+            ((i == ${#sources[@]} - 1)) && return 0
+            return 2
+        fi
+    done
+    return 1
+}
+
+## @fn is_active()
+## @brief Check if the current log directory is in RAM
+is_active() {
+    is_mounted "${HDD_LOG}"
 }
 
 ## @fn wait_for()
@@ -153,57 +159,123 @@ parse_paths() {
     LOG2RAM_LOG="${RAM_LOG}/${LOG_NAME}"
 }
 
+## @fn start_path()
+## @brief Move a log directory to RAM
+## @param param1 path to the directory
+start_path() {
+    parse_paths "$1" || return 0
+
+    # Skip the path if the folder doesn't exist
+    [[ -d "${RAM_LOG}" ]] || return 0
+
+    if is_active; then
+        if ram_disk_state; then
+            echo "\"${RAM_LOG}/\" is already in RAM."
+        else
+            echo "WARNING: \"${RAM_LOG}/\" is not on its RAM disk although \"${HDD_LOG}/\" is mounted. Stop log2ram and start it again."
+        fi
+        return 0
+    fi
+
+    [[ -d "${HDD_LOG}" ]] || mkdir "${HDD_LOG}" || return 1
+
+    if ! mount --bind "${RAM_LOG}"/ "${HDD_LOG}"/; then
+        echo "ERROR: Can't bind mount \"${RAM_LOG}/\" on \"${HDD_LOG}/\"."
+        return 1
+    fi
+    mount --make-private "${HDD_LOG}"/
+
+    if ! mount_ram_log; then
+        echo "ERROR: Can't mount the RAM disk on \"${RAM_LOG}/\"."
+        umount -l "${HDD_LOG}"/
+        return 1
+    fi
+
+    if ! wait_for "${HDD_LOG}" || ! wait_for "${RAM_LOG}"; then
+        echo "ERROR: Mounts for \"${RAM_LOG}/\" didn't show up."
+    elif sync_from_disk; then
+        return 0
+    fi
+    umount -l "${RAM_LOG}"/
+    umount -l "${HDD_LOG}"/
+    return 1
+}
+
+## @fn stop_path()
+## @brief Sync a log directory back to the disk and unmount its RAM disk
+## @param param1 path to the directory
+stop_path() {
+    parse_paths "$1" || return 0
+    is_active || return 0
+
+    ram_disk_state
+    case $? in
+    1)
+        # Only the bind mount is left, nothing to sync
+        umount -l "${HDD_LOG}"/
+        return 0
+        ;;
+    2)
+        echo "ERROR: Another mount covers the RAM disk on \"${RAM_LOG}/\". Unmount it and stop log2ram again."
+        return 1
+        ;;
+    esac
+
+    sync_to_disk
+    #ZRAM_LOG=$(awk '$2 == "/var/log" {print $1}' /proc/mounts)
+    #ZRAM_LOG=$(echo ${ZRAM_LOG} | grep -o -E '[0-9]+')
+    umount -l "${RAM_LOG}"/
+    umount -l "${HDD_LOG}"/
+    # Unsure as even with Root permision denied
+    #echo ${ZRAM_LOG} > /sys/class/zram-control/hot_remove
+}
+
+## @fn write_path()
+## @brief Sync a log directory back to the disk
+## @param param1 path to the directory
+write_path() {
+    parse_paths "$1" || return 0
+    is_active || return 0
+
+    ram_disk_state
+    case $? in
+    1) return 0 ;;
+    2)
+        echo "ERROR: Another mount covers the RAM disk on \"${RAM_LOG}/\". Can't sync."
+        return 1
+        ;;
+    esac
+
+    sync_to_disk
+}
+
 case "$1" in
 start)
+    NOTICE=''
     for i in "${LOG_PATHS[@]}"; do
-        parse_paths "${i}" || continue
-
-        # Skip the path if the folder doesn't exist
-        [[ -d "${RAM_LOG}" ]] || continue
-
-        [[ -d "${HDD_LOG}" ]] || mkdir "${HDD_LOG}" || exit 1
-
-        if ! mount --bind "${RAM_LOG}"/ "${HDD_LOG}"/; then
-            echo "ERROR: Can't bind mount \"${RAM_LOG}/\" on \"${HDD_LOG}/\"."
+        if ! start_path "${i}"; then
+            # ExecStop doesn't run after a failed start, so don't leave the other paths in RAM
+            for j in "${LOG_PATHS[@]}"; do
+                stop_path "${j}"
+            done
+            # Sent last, the command can take its time and every path is back on the disk
+            [[ -z "${NOTICE}" ]] || notify "${NOTICE}"
             exit 1
         fi
-        mount --make-private "${HDD_LOG}"/
-
-        if ! mount_ram_log; then
-            echo "ERROR: Can't mount the RAM disk on \"${RAM_LOG}/\"."
-            umount -l "${HDD_LOG}"/
-            exit 1
-        fi
-
-        if ! wait_for "${HDD_LOG}" || ! wait_for "${RAM_LOG}"; then
-            echo "ERROR: Mounts for \"${RAM_LOG}/\" didn't show up."
-            umount -l "${RAM_LOG}"/
-            umount -l "${HDD_LOG}"/
-            exit 1
-        fi
-        sync_from_disk
     done
     exit 0
     ;;
 
 stop)
     for i in "${LOG_PATHS[@]}"; do
-        parse_paths "${i}" || continue
-        sync_to_disk
-        #ZRAM_LOG=$(awk '$2 == "/var/log" {print $1}' /proc/mounts)
-        #ZRAM_LOG=$(echo ${ZRAM_LOG} | grep -o -E '[0-9]+')
-        umount -l "${RAM_LOG}"/
-        umount -l "${HDD_LOG}"/
-        # Unsure as even with Root permision denied
-        #echo ${ZRAM_LOG} > /sys/class/zram-control/hot_remove
+        stop_path "${i}"
     done
     exit 0
     ;;
 
 write)
     for i in "${LOG_PATHS[@]}"; do
-        parse_paths "${i}" || continue
-        sync_to_disk
+        write_path "${i}"
     done
     exit 0
     ;;
