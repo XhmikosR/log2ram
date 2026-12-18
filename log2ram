@@ -11,8 +11,18 @@ IFS=';' read -ra LOG_PATHS <<<"${PATH_DISK}"
 
 LOG_NAME='log2ram.log'
 NO_RSYNC=${USE_RSYNC#true}
-NOTIFICATION_COMMAND=${NOTIFICATION_COMMAND:=mail -s "Log2Ram Error on ${HOSTNAME}" root}
-NOTIFICATION=${NOTIFICATION:=true}
+# The hostname is expanded by eval later, inside the quotes
+NOTIFICATION_COMMAND=${NOTIFICATION_COMMAND:-mail -s \"Log2Ram Error on \$HOSTNAME\" root}
+NOTIFICATION=${NOTIFICATION:-true}
+
+## @fn notify()
+## @brief Send a message with the notification command
+## @param param1 the message
+notify() {
+    [[ "${NOTIFICATION}" == true ]] || return 0
+    # The command is a shell command line, quotes included
+    echo "$1" | eval "${NOTIFICATION_COMMAND}"
+}
 
 ## @fn is_safe()
 ## @brief Check if hdd log exists
@@ -73,9 +83,7 @@ sync_from_disk() {
         echo -e "File(s) causing issues\n: $(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/*)"
         umount -l "${RAM_LOG}"/
         umount -l "${HDD_LOG}"/
-        if [[ "${NOTIFICATION}" == true ]]; then
-            echo "LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk" | ${NOTIFICATION_COMMAND}
-        fi
+        notify "LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk"
         exit 1
     fi
 
