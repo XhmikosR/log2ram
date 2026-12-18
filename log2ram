@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 
+if [[ ! -r /etc/log2ram.conf ]]; then
+    echo "ERROR: Can't read /etc/log2ram.conf."
+    exit 1
+fi
+
 # shellcheck source=log2ram.conf
 . /etc/log2ram.conf
 
@@ -312,6 +317,12 @@ write_path() {
 
 case "$1" in
 start)
+    # zram takes its size from LOG_DISK_SIZE
+    if [[ "${ZL2R}" != true && -z "${SIZE}" ]]; then
+        echo "ERROR: SIZE is not set in /etc/log2ram.conf."
+        exit 1
+    fi
+
     # Outlive a signal that stops the copy, so the failed start still gets undone
     trap : TERM INT HUP
     NOTICE=''
