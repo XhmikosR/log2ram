@@ -2,13 +2,13 @@
 
 Log2Ram works just like ramlog for systemd (on Debian 8 Jessie for example).
 
-Useful for **Raspberry Pi** for not writing on the SD card all the time. You need it because your SD card doesn't want to suffer anymore!
+Useful for **Raspberry Pi** to avoid writing to the SD card all the time. You need it because your SD card doesn't want to suffer anymore!
 
 Explanation: The script creates a `/var/log` mount point in RAM. So any writing of the log to the `/var/log` folder will not actually be written to disk (in this case to the SD card on a Raspberry Pi) but directly to RAM. By default, every day the CRON job will synchronize the contents in RAM with the folder located on the physical disk. The script will also make this copy of RAM to disk in case of machine shutdowns (but, of course, it still won't do it in case of power failures). This way you can avoid excessive writing on the SD card and extend its life.
 
-[Log2Ram](https://github.com/azlux/log2ram)'s script works on every Linux system. If you don't have Systemd, you can still use Log2Ram with your own daemon manager.
+[Log2Ram](https://github.com/azlux/log2ram)'s script works on every Linux system. If you don't have systemd, you can still use Log2Ram with your own daemon manager.
 
-Log2Ram is based on transient `/var/log` for Systemd. For more information, check [here](https://www.debian-administration.org/article/661/A_transient_/var/log).
+Log2Ram is based on transient `/var/log` for systemd. For more information, check [here](https://www.debian-administration.org/article/661/A_transient_/var/log).
 
 ---
 
@@ -51,7 +51,7 @@ cd ..
 rm -r log2ram-master
 ```
 
-For better performances, `rsync` is a recommended package.
+For better performance, `rsync` is a recommended package.
 
 **REBOOT** before installing anything else (for example `apache2`)
 
@@ -104,7 +104,7 @@ Returns:
 Options: rw,nosuid,nodev,noexec,noatime,size=131072k,mode=755,uid=100000,gid=100000,inode64
 ```
 
-If you do not get any line as response of these commands, something is not working. Refer to [this section](#is-it-working).
+If you do not get any line in response to these commands, something is not working. Refer to [this section](#is-it-working).
 
 ## Upgrading
 
@@ -116,15 +116,15 @@ You need to stop Log2Ram (`systemctl stop log2ram`) and execute the [installatio
 
 In the file `/etc/log2ram.conf`, there are nine variables:
 
-- `SIZE`: defines the size the log folder will reserve into the RAM (default is `128M`).
+- `SIZE`: defines the size the log folder will reserve in RAM (default is `128M`).
 - `USE_RSYNC`: (commented out by default = `true`) use `cp` instead of `rsync` (if set to `false`).
-- `NOTIFICATION`: disables the notification system mail if there is not enough place in RAM or a sync fails (if set to `false`).
+- `NOTIFICATION`: disables the notification system mail if there is not enough space in RAM or a sync fails (if set to `false`).
 - `NOTIFICATION_COMMAND`: Specify the command for sending error notifications (By default, it uses the `mail` command).
-- `PATH_DISK`: activate log2ram for other path than default one. Paths should be separated with a `;`.
-- `JOURNALD_AWARE`: enable log rotation for journald logs before syncing. (default is `true`). Check the comment in the config file or the [Troubleshooting](#troubleshooting) section below for journald `SystemMaxUse` recommendations.
+- `PATH_DISK`: activate log2ram for paths other than the default one. Paths should be separated with a `;`.
+- `JOURNALD_AWARE`: enable log rotation for journald logs before syncing (default is `true`). Check the comment in the config file or the [Troubleshooting](#troubleshooting) section below for journald `SystemMaxUse` recommendations.
 - `ZL2R`: enable zram compatibility (`false` by default). Check the comment in the config file. See <https://github.com/systemd/zram-generator> to configure a zram swap on your Raspberry Pi before enabling this option.
-- `COMP_ALG`: choose a compression algorithm from those listed in /proc/crypto. (default is `lz4`). See [Compressor](#compressor) section below for options.
-- `LOG_DISK_SIZE`: specifies the uncompressed zram disk size
+- `COMP_ALG`: choose a compression algorithm from those listed in /proc/crypto (default is `lz4`). See the [Compressor](#compressor) section below for options.
+- `LOG_DISK_SIZE`: specifies the uncompressed zram disk size.
 
 ### Refresh time
 
@@ -167,7 +167,7 @@ One thing that stops Log2Ram from functioning is if `/var/log` is too large befo
 sudo du -hs /var/log/* | sort -h | tail -n 3
 ```
 
-If the `/var/log/journal` is very large, then there are a lot of system logs. Deletion of old "archived" logs can be fixed by adjusting a setting. Edit the `/etc/systemd/journald.conf` file and add the following option:
+If `/var/log/journal` is very large, then there are a lot of system logs. Deletion of old "archived" logs can be fixed by adjusting a setting. Edit the `/etc/systemd/journald.conf` file and add the following option:
 
 ```bash
 SystemMaxUse=20M
@@ -191,7 +191,7 @@ This should shrink the size of "archived" logs to be below the newly imposed lim
 sudo reboot
 ```
 
-Wait until system reboots...
+Wait until the system reboots...
 
 ```bash
 systemctl status log2ram

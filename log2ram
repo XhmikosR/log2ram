@@ -384,7 +384,7 @@ stop_path() {
     #ZRAM_LOG=$(echo ${ZRAM_LOG} | grep -o -E '[0-9]+')
     umount -l "${RAM_LOG}"/
     umount -l "${HDD_LOG}"/
-    # Unsure as even with Root permision denied
+    # Unsure as even with Root permission denied
     #echo ${ZRAM_LOG} > /sys/class/zram-control/hot_remove
     return 0
 }

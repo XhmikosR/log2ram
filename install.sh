@@ -53,7 +53,7 @@ rm -rf /var/log.hdd
 # Make sure we start clean
 rm -rf /var/hdd.log
 
-# Include config to check if size is enought (See below)
+# Include config to check if size is enough (See below)
 # An existing config was not written with errexit and nounset in mind
 set +eu
 # shellcheck source=log2ram.conf
