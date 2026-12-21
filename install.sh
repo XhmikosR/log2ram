@@ -75,7 +75,7 @@ fi
 
 # Check if var SIZE is sufficient and show a warning when too small
 if [[ -n "${du_output}" ]]; then
-    echo 'WARNING: Variable SIZE in /etc/log2ram.conf is too small to store the /var/log!'
+    echo 'WARNING: Variable SIZE in /etc/log2ram.conf is too small to store /var/log!'
     echo -n 'Actual size of /var/log is:'
     du -sh /var/log || true
     echo -e '\nPlease increase SIZE in /etc/log2ram.conf to avoid issues'

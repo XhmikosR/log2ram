@@ -172,8 +172,8 @@ sync_from_disk() {
 
     if [[ -n "$(du -s -t "${TP_SIZE}" "${HDD_LOG}"/)" ]]; then
         echo "ERROR: RAM disk for \"${HDD_LOG}/\" too small. Can't sync."
-        echo -e "File(s) causing issues\n: $(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/*)"
-        NOTICE="LOG2RAM: No place on RAM for \"${HDD_LOG}/\" anymore, fallback on the disk"
+        echo -e "File(s) causing issues:\n$(du -sh -t "${TP_SIZE}" "${HDD_LOG}"/*)"
+        NOTICE="LOG2RAM: No space left in RAM for \"${HDD_LOG}/\", falling back to the disk"
         return 1
     fi
 
@@ -185,7 +185,7 @@ sync_from_disk() {
     elif [[ "${status}" -ne 0 ]]; then
         # What is missing in RAM would be deleted from the disk by the next sync
         echo "ERROR: Copying \"${HDD_LOG}/\" to RAM failed."
-        NOTICE="LOG2RAM: Copying \"${HDD_LOG}/\" to RAM failed, fallback on the disk"
+        NOTICE="LOG2RAM: Copying \"${HDD_LOG}/\" to RAM failed, falling back to the disk"
         return 1
     fi
 }

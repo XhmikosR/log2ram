@@ -12,7 +12,7 @@ if dpkg -l log2ram 2>/dev/null; then
     exit 1
 fi
 
-echo "Not apt installed. Remove will continue with this script..."
+echo "Not installed with apt. The removal will continue with this script..."
 
 systemctl stop log2ram.service log2ram-daily.timer || true
 
@@ -33,6 +33,6 @@ if [[ -d /var/hdd.log ]]; then
     rm -rf /var/hdd.log
 fi
 
-echo "Log2Ram is uninstalled, removing the uninstaller in progress"
+echo "Log2Ram is uninstalled, now removing the uninstaller"
 rm -f /usr/local/bin/uninstall-log2ram.sh
 echo "##### Reboot isn't needed #####"
