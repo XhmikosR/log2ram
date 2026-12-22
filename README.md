@@ -4,7 +4,7 @@ Log2Ram works just like ramlog for systemd (on Debian 8 Jessie for example).
 
 Useful for **Raspberry Pi** to avoid writing to the SD card all the time. You need it because your SD card doesn't want to suffer anymore!
 
-Explanation: The script creates a `/var/log` mount point in RAM. So any writing of the log to the `/var/log` folder will not actually be written to disk (in this case to the SD card on a Raspberry Pi) but directly to RAM. By default, every day the CRON job will synchronize the contents in RAM with the folder located on the physical disk. The script will also make this copy of RAM to disk in case of machine shutdowns (but, of course, it still won't do it in case of power failures). This way you can avoid excessive writing on the SD card and extend its life.
+Explanation: The script creates a `/var/log` mount point in RAM. So any writing of the log to the `/var/log` folder will not actually be written to disk (in this case to the SD card on a Raspberry Pi) but directly to RAM. By default, every day a systemd timer will synchronize the contents in RAM with the folder located on the physical disk. The script will also make this copy of RAM to disk in case of machine shutdowns (but, of course, it still won't do it in case of power failures). This way you can avoid excessive writing on the SD card and extend its life.
 
 [Log2Ram](https://github.com/azlux/log2ram)'s script works on every Linux system. If you don't have systemd, you can still use Log2Ram with your own daemon manager.
 
@@ -104,7 +104,7 @@ Returns:
 Options: rw,nosuid,nodev,noexec,noatime,size=131072k,mode=755,uid=100000,gid=100000,inode64
 ```
 
-If you do not get any line in response to these commands, something is not working. Refer to [this section](#is-it-working).
+If you do not get any line in response to these commands, something is not working. Refer to the [Troubleshooting](#troubleshooting) section.
 
 ## Upgrading
 
