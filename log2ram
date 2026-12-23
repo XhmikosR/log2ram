@@ -188,6 +188,16 @@ sync_from_disk() {
     fi
 }
 
+## @fn warn_about_journal_size()
+## @brief Tell when the journal lives in RAM and journald has no size limit of its own
+warn_about_journal_size() {
+    local conf
+    [[ "${JOURNALD_AWARE}" == true && -d "${RAM_LOG}/journal" ]] || return 0
+    conf=$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null) || return 0
+    grep -q '^[[:space:]]*SystemMaxUse[[:space:]]*=[[:space:]]*[0-9]' <<<"${conf}" ||
+        echo "WARNING: SystemMaxUse is not set in journald.conf, journald will keep only 10% of the RAM disk."
+}
+
 ## @fn is_mounted()
 ## @brief Check if a directory is a mountpoint
 ## @param param1 path to the directory
@@ -324,6 +334,7 @@ start_path() {
     elif sync_from_disk; then
         # Nothing to undo where the read-only remount didn't take
         if start_is_complete || mount -o remount,bind,rw "${HDD_LOG}"/; then
+            warn_about_journal_size
             return 0
         fi
         echo "ERROR: Can't make \"${HDD_LOG}/\" writable again."
