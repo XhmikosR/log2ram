@@ -5,6 +5,8 @@ if [[ ! -r /etc/log2ram.conf ]]; then
     exit 1
 fi
 
+# Only the config file sets these, not the environment
+unset SIZE USE_RSYNC NOTIFICATION NOTIFICATION_COMMAND PATH_DISK JOURNALD_AWARE ZL2R COMP_ALG LOG_DISK_SIZE
 # shellcheck source=log2ram.conf
 . /etc/log2ram.conf
 
