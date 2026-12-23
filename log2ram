@@ -7,8 +7,11 @@ fi
 
 # Only the config file sets these, not the environment
 unset SIZE USE_RSYNC NOTIFICATION NOTIFICATION_COMMAND PATH_DISK JOURNALD_AWARE ZL2R COMP_ALG LOG_DISK_SIZE
+# Exported for the notification command
+set -a
 # shellcheck source=log2ram.conf
 . /etc/log2ram.conf
+set +a
 
 if [[ -z "${PATH_DISK}" ]]; then
     PATH_DISK='/var/log'
@@ -28,7 +31,7 @@ for i in "${entries[@]}"; do
 done
 
 LOG_NAME='log2ram.log'
-# The hostname is expanded by eval later, inside the quotes
+# The hostname is expanded when the command runs, inside the quotes
 NOTIFICATION_COMMAND=${NOTIFICATION_COMMAND:-mail -s \"Log2Ram Error on \$HOSTNAME\" root}
 NOTIFICATION=${NOTIFICATION:-true}
 
@@ -44,8 +47,9 @@ NO_RSYNC=${USE_RSYNC#true}
 ## @param param1 the message
 notify() {
     [[ "${NOTIFICATION}" == true ]] || return 0
-    # The command is a shell command line, quotes included
-    echo "$1" | eval "${NOTIFICATION_COMMAND}"
+    # The command is a shell command line, quotes included. It gets 30 seconds:
+    # a mailer that waits for the network must not hold up the boot.
+    echo "$1" | timeout -k 5 30 bash -c "${NOTIFICATION_COMMAND}"
 }
 
 ## @fn journald_logrotate()
