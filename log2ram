@@ -68,6 +68,22 @@ journald_logrotate() {
     fi
 }
 
+## @fn forget_cut_off_files()
+## @brief After a failed cp, make the next one copy the files that differ again
+## @param param1 source directory
+## @param param2 destination directory
+forget_cut_off_files() {
+    local src="$1" dst="$2" size file
+    local -A sizes
+    while IFS= read -r -d '' size && IFS= read -r -d '' file; do
+        sizes["${file}"]="${size}"
+    done < <(cd "${src}" && find . -type f -printf '%s\0%p\0')
+    # A file cp could not finish looks newer than its source, so cp -u would skip it
+    while IFS= read -r -d '' size && IFS= read -r -d '' file; do
+        [[ -n "${sizes[${file}]}" && "${sizes[${file}]}" != "${size}" ]] && touch -h -d @0 "${dst}/${file}"
+    done < <(cd "${dst}" && find . -type f -printf '%s\0%p\0')
+}
+
 ## @fn copy_tree()
 ## @brief Copy a directory tree with rsync or cp, the output also goes to the log file
 ## @param param1 source directory
@@ -75,7 +91,7 @@ journald_logrotate() {
 ## @param ... extra rsync options
 ## @return 0 on success, 23 if rsync could not copy some files or attributes, otherwise the copy failed
 copy_tree() {
-    local src="$1" dst="$2" status errors start
+    local src="$1" dst="$2" status errors
     shift 2
 
     if [[ -z "${NO_RSYNC}" ]] && [[ -x "$(command -v rsync)" ]]; then
@@ -84,7 +100,6 @@ copy_tree() {
         # Files that vanish while they are copied are normal for live logs
         [[ "${status}" -eq 24 ]] && status=0
     else
-        start=$(date +%s)
         # LC_ALL=C: the messages are how vanished sources are told from real failures
         errors=$(LC_ALL=C cp -Rfup --sparse=always "${src}"/ -T "${dst}"/ 2>&1)
         status=$?
@@ -95,9 +110,8 @@ copy_tree() {
             ! grep -qE '^cp: cannot create ' <<<"${errors}"; then
             status=0
         fi
-        if [[ "${status}" -ne 0 ]]; then
-            # A file cp could not finish looks newer than its source, the next cp -u would skip it
-            find "${dst}"/ -type f -newermt "@$((start - 1))" -exec touch -h -d @0 {} +
+        if [[ "${status}" -ne 0 && "${dst}" == "${HDD_LOG}" ]]; then
+            forget_cut_off_files "${src}" "${dst}"
         fi
     fi
     return "${status}"
