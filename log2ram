@@ -135,6 +135,15 @@ ram_log_is_full() {
     [[ "${avail}" == 0 ]] || [[ "${itotal}" != 0 && "${iavail}" == 0 ]]
 }
 
+## @fn ram_log_lacks_files()
+## @brief Check if something that is on the disk is missing in RAM
+ram_log_lacks_files() {
+    local missing
+    # No answer from rsync counts as missing
+    missing=$(rsync -rln --ignore-existing --out-format=%n "${HDD_LOG}"/ "${RAM_LOG}"/ 2>/dev/null) || return 0
+    [[ -n "${missing}" ]]
+}
+
 ## @fn sync_from_disk()
 ## @brief Sync hard disk to memory
 ## @return 1 if the RAM disk doesn't hold a complete copy, NOTICE is then the message to send
@@ -154,8 +163,8 @@ sync_from_disk() {
 
     copy_tree "${HDD_LOG}" "${RAM_LOG}"
     status=$?
-    # 23 is fine for attributes the RAM disk can't store, not when it ran out of space
-    if [[ "${status}" -eq 23 ]] && ! ram_log_is_full; then
+    # 23 is fine for attributes the RAM disk can't store, not when it ran out of space or lacks files
+    if [[ "${status}" -eq 23 ]] && ! ram_log_is_full && ! ram_log_lacks_files; then
         echo "WARNING: Some files or attributes of \"${HDD_LOG}/\" could not be copied to RAM."
     elif [[ "${status}" -ne 0 ]]; then
         # What is missing in RAM would be deleted from the disk by the next sync
