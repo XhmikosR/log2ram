@@ -193,6 +193,12 @@ is_active() {
     is_mounted "${HDD_LOG}"
 }
 
+## @fn start_is_complete()
+## @brief Check if the copy to RAM went through, the hdd directory is read-only until then
+start_is_complete() {
+    [[ ",$(findmnt -n -o VFS-OPTIONS --mountpoint "${HDD_LOG}" | tail -n 1)," != *,ro,* ]]
+}
+
 ## @fn wait_for()
 ## @brief Wait for a directory to show up as a mountpoint, give up after 5 seconds
 ## @param param1 path to the directory
@@ -255,8 +261,13 @@ start_path() {
         ram_disk_state
         case $? in
         0)
-            echo "\"${RAM_LOG}/\" is already in RAM."
-            return 0
+            if start_is_complete; then
+                echo "\"${RAM_LOG}/\" is already in RAM."
+                return 0
+            fi
+            # Left behind by a start that was killed during the copy, start over
+            umount -l "${RAM_LOG}"/
+            umount -l "${HDD_LOG}"/
             ;;
         1)
             # A bind mount left behind without its RAM disk, start over
@@ -276,6 +287,8 @@ start_path() {
         return 1
     fi
     mount --make-private "${HDD_LOG}"/
+    # Read-only until the copy is complete, so nothing syncs a half-filled RAM disk back
+    mount -o remount,bind,ro "${HDD_LOG}"/ 2>/dev/null
 
     if ! mount_ram_log; then
         echo "ERROR: Can't mount the RAM disk on \"${RAM_LOG}/\"."
@@ -286,7 +299,11 @@ start_path() {
     if ! wait_for "${HDD_LOG}" || ! wait_for "${RAM_LOG}"; then
         echo "ERROR: Mounts for \"${RAM_LOG}/\" didn't show up."
     elif sync_from_disk; then
-        return 0
+        # Nothing to undo where the read-only remount didn't take
+        if start_is_complete || mount -o remount,bind,rw "${HDD_LOG}"/; then
+            return 0
+        fi
+        echo "ERROR: Can't make \"${HDD_LOG}/\" writable again."
     fi
     umount -l "${RAM_LOG}"/
     umount -l "${HDD_LOG}"/
@@ -312,6 +329,14 @@ stop_path() {
         return 1
         ;;
     esac
+
+    if ! start_is_complete; then
+        # The copy to RAM never finished, the disk still has everything
+        echo "WARNING: \"${RAM_LOG}/\" was never completely in RAM, dropping the RAM disk without a sync."
+        umount -l "${RAM_LOG}"/
+        umount -l "${HDD_LOG}"/
+        return 0
+    fi
 
     if ! sync_to_disk; then
         echo "ERROR: \"${RAM_LOG}/\" stays in RAM so nothing is lost. Fix the problem and stop log2ram again."
@@ -341,6 +366,10 @@ write_path() {
         return 1
         ;;
     esac
+    if ! start_is_complete; then
+        echo "WARNING: \"${RAM_LOG}/\" was never completely in RAM, nothing is synced. Start log2ram again."
+        return 0
+    fi
 
     sync_to_disk
 }
