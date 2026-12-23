@@ -14,7 +14,18 @@ if [[ -z "${PATH_DISK}" ]]; then
     PATH_DISK='/var/log'
 fi
 
-IFS=';' read -ra LOG_PATHS <<<"${PATH_DISK}"
+IFS=';' read -ra entries <<<"${PATH_DISK}"
+LOG_PATHS=()
+for i in "${entries[@]}"; do
+    # Without the spaces around it
+    i="${i#"${i%%[![:space:]]*}"}"
+    i="${i%"${i##*[![:space:]]}"}"
+    if [[ "${i}" == /*[!/]* ]]; then
+        LOG_PATHS+=("${i}")
+    elif [[ -n "${i}" ]]; then
+        echo "ERROR: \"${i}\" is not a usable absolute path, skipping it."
+    fi
+done
 
 LOG_NAME='log2ram.log'
 # The hostname is expanded by eval later, inside the quotes
@@ -222,10 +233,7 @@ mount_ram_log() {
 parse_paths() {
     # Without its trailing slashes
     RAM_LOG="${1%"${1##*[!/]}"}"
-    if [[ "${RAM_LOG}" != /?* ]]; then
-        [[ -z "$1" ]] || echo "ERROR: \"$1\" is not an absolute path, skipping it."
-        return 1
-    fi
+    [[ "${RAM_LOG}" == /?* ]] || return 1
     HDD_LOG="${RAM_LOG%/*}/hdd.${RAM_LOG##*/}"
     LOG2RAM_LOG="${RAM_LOG}/${LOG_NAME}"
 }
@@ -329,6 +337,11 @@ start)
     # zram takes its size from LOG_DISK_SIZE
     if [[ "${ZL2R}" != true && -z "${SIZE}" ]]; then
         echo "ERROR: SIZE is not set in /etc/log2ram.conf."
+        exit 1
+    fi
+
+    if [[ ${#LOG_PATHS[@]} -eq 0 ]]; then
+        echo "ERROR: PATH_DISK has no usable path."
         exit 1
     fi
 
