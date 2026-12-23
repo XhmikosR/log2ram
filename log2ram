@@ -252,12 +252,21 @@ start_path() {
     [[ -d "${RAM_LOG}" ]] || return 0
 
     if is_active; then
-        if ram_disk_state; then
+        ram_disk_state
+        case $? in
+        0)
             echo "\"${RAM_LOG}/\" is already in RAM."
-        else
-            echo "WARNING: \"${RAM_LOG}/\" is not on its RAM disk although \"${HDD_LOG}/\" is mounted. Stop log2ram and start it again."
-        fi
-        return 0
+            return 0
+            ;;
+        1)
+            # A bind mount left behind without its RAM disk, start over
+            umount -l "${HDD_LOG}"/
+            ;;
+        2)
+            echo "ERROR: Another mount covers the RAM disk on \"${RAM_LOG}/\". Unmount it and start log2ram again."
+            return 1
+            ;;
+        esac
     fi
 
     [[ -d "${HDD_LOG}" ]] || mkdir "${HDD_LOG}" || return 1
